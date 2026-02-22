@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>09 — Gradient Bucketing | ZeRO Visual Guide</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0a0a0f; --surface: #12121a; --surface-2: #1a1a2e; --surface-3: #22223a;
+  --border: #2a2a3e; --border-light: #3a3a5e; --text: #e0e0e8; --text-dim: #8888a0; --text-bright: #ffffff;
+  --green: #00e5a0; --green-dim: #00e5a033; --blue: #00b8ff; --blue-dim: #00b8ff33;
+  --red: #ff6b6b; --red-dim: #ff6b6b33; --yellow: #ffd166; --yellow-dim: #ffd16633;
+  --purple: #a78bfa; --purple-dim: #a78bfa33;
+  --radius: 12px; --radius-sm: 8px; --font-mono: 'JetBrains Mono', monospace; --font-body: 'Outfit', sans-serif;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:var(--bg); color:var(--text); font-family:var(--font-body); line-height:1.6; }
+.page-nav { display:flex; justify-content:space-between; align-items:center; padding:16px 32px; border-bottom:1px solid var(--border); background:var(--surface); position:sticky; top:0; z-index:100; }
+.page-nav a { color:var(--green); text-decoration:none; font-family:var(--font-mono); font-size:13px; transition:opacity 0.2s; }
+.page-nav a:hover { opacity:0.7; }
+.page-nav .page-num { font-family:var(--font-mono); font-size:12px; color:var(--text-dim); letter-spacing:2px; text-transform:uppercase; }
+.page-header { text-align:center; padding:60px 32px 40px; max-width:800px; margin:0 auto; }
+.page-header h1 { font-size:clamp(32px,5vw,48px); font-weight:700; line-height:1.1; margin-bottom:12px; color:var(--text-bright); }
+.page-header .subtitle { font-size:18px; color:var(--text-dim); max-width:600px; margin:0 auto; }
+.content { max-width:1100px; margin:0 auto; padding:0 24px 80px; }
+.concept-row { display:grid; grid-template-columns:1fr 1fr; gap:20px; margin-bottom:40px; }
+.concept-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:28px; }
+.concept-card h3 { font-family:var(--font-mono); font-size:13px; text-transform:uppercase; letter-spacing:2px; margin-bottom:12px; }
+.concept-card h3.what { color:var(--blue); }
+.concept-card h3.why { color:var(--yellow); }
+.concept-card p { font-size:15px; color:var(--text-dim); line-height:1.7; }
+.diagram-panel { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:28px; margin-bottom:24px; overflow-x:auto; }
+.diagram-panel h3 { font-family:var(--font-mono); font-size:14px; color:var(--green); margin-bottom:20px; letter-spacing:1px; }
+.panel-grid { display:grid; grid-template-columns:1fr 1fr; gap:20px; margin-bottom:24px; }
+.key-insight { background:linear-gradient(135deg, var(--green-dim), var(--blue-dim)); border:1px solid rgba(0,229,160,0.3); border-radius:var(--radius); padding:28px; margin:40px 0; }
+.key-insight h3 { font-family:var(--font-mono); font-size:13px; color:var(--green); text-transform:uppercase; letter-spacing:2px; margin-bottom:12px; }
+.key-insight p { font-size:15px; line-height:1.8; }
+.formula { display:inline-block; font-family:var(--font-mono); font-size:14px; background:rgba(0,0,0,0.3); padding:4px 12px; border-radius:6px; color:var(--yellow); margin:4px 2px; }
+.issues-grid { display:grid; grid-template-columns:1fr 1fr; gap:20px; margin:32px 0; }
+.issue-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:24px; }
+.issue-card h4 { font-family:var(--font-mono); font-size:12px; text-transform:uppercase; letter-spacing:2px; margin-bottom:10px; }
+.issue-card h4.problem { color:var(--red); }
+.issue-card h4.fix { color:var(--green); }
+.issue-card p { font-size:14px; color:var(--text-dim); line-height:1.6; }
+.flow-steps { display:flex; gap:12px; margin:32px 0; overflow-x:auto; padding-bottom:8px; }
+.flow-step { flex:1; min-width:120px; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-sm); padding:16px; text-align:center; position:relative; }
+.flow-step .step-num { font-family:var(--font-mono); font-size:11px; color:var(--green); margin-bottom:6px; }
+.flow-step .step-label { font-size:13px; font-weight:600; color:var(--text-bright); margin-bottom:4px; }
+.flow-step .step-detail { font-size:11px; color:var(--text-dim); font-family:var(--font-mono); }
+.flow-step:not(:last-child)::after { content:'→'; position:absolute; right:-12px; top:50%; transform:translateY(-50%); color:var(--green); font-size:16px; z-index:1; }
+.bottom-nav { display:flex; justify-content:space-between; padding:32px 0; border-top:1px solid var(--border); margin-top:40px; }
+.bottom-nav a { color:var(--green); text-decoration:none; font-family:var(--font-mono); font-size:14px; }
+.bottom-nav a:hover { opacity:0.7; }
+svg text { font-family:'JetBrains Mono', monospace; }
+.dash-animate { stroke-dasharray:8 4; animation:dashMove 1.5s linear infinite; }
+@keyframes dashMove { to { stroke-dashoffset:-24; } }
+@keyframes fadeIn { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } }
+.diagram-panel { animation:fadeIn 0.6s ease both; }
+.diagram-panel:nth-child(2) { animation-delay:0.1s; }
+.diagram-panel:nth-child(3) { animation-delay:0.2s; }
+.diagram-panel:nth-child(4) { animation-delay:0.3s; }
+@media (max-width:768px) {
+  .concept-row, .panel-grid, .issues-grid { grid-template-columns:1fr; }
+  .flow-steps { flex-direction:column; }
+  .flow-step:not(:last-child)::after { content:'↓'; right:auto; bottom:-12px; top:auto; left:50%; transform:translateX(-50%); }
+  .page-header { padding:40px 20px 30px; }
+  .content { padding:0 16px 60px; }
+}
+</style>
+</head>
+<body>
+
+<nav class="page-nav">
+  <a href="08-overlap.html">← Prev</a>
+  <span class="page-num">Page 09 / 20</span>
+  <a href="10-dp.html">Next →</a>
+</nav>
+
+<div class="page-header">
+  <h1>Gradient Bucketing</h1>
+  <p class="subtitle">Group small gradient tensors into large communication buffers to amortize latency and saturate interconnect bandwidth.</p>
+</div>
+
+<div class="content">
+
+  <div class="concept-row">
+    <div class="concept-card">
+      <h3 class="what">What It Does</h3>
+      <p>A transformer has hundreds of parameter tensors (attention Q/K/V projections, layer norms, biases, etc.) each producing separate gradient tensors. Bucketing concatenates these small gradients into large contiguous buffers (typically 25–50 MB) before launching a single Reduce-Scatter. This turns many small messages into few large ones.</p>
+    </div>
+    <div class="concept-card">
+      <h3 class="why">Why It Matters</h3>
+      <p>Network collectives have a fixed startup latency (α ≈ 5–50 µs per message). For a 1 KB gradient tensor, latency dominates — you get <1% of peak bandwidth. A 25 MB bucket amortizes the same latency over 25,000× more data, reaching <strong style="color:var(--green)">>95% of peak bandwidth</strong>. This is the difference between 1 GB/s and 300 GB/s effective throughput.</p>
+    </div>
+  </div>
+
+  <!-- DIAGRAM 1: Without vs With Bucketing -->
+  <div class="diagram-panel">
+    <h3>▸ Without Bucketing vs With Bucketing</h3>
+    <svg viewBox="0 0 1040 400" xmlns="http://www.w3.org/2000/svg" style="width:100%;max-width:1040px;">
+      <!-- WITHOUT -->
+      <text x="250" y="22" fill="#ff6b6b" font-size="13" font-weight="600" text-anchor="middle">Without Bucketing — Many Small Messages</text>
+
+      <!-- Small tensors -->
+      <text x="20" y="52" fill="#8888a0" font-size="10">Gradient tensors from backward pass:</text>
+
+      <rect x="20" y="60" width="30" height="22" rx="3" fill="rgba(0,184,255,0.2)" stroke="#00b8ff" stroke-width="0.8"/>
+      <text x="35" y="75" fill="#00b8ff" font-size="7" text-anchor="middle">qkv</text>
+      <rect x="55" y="60" width="12" height="22" rx="3" fill="rgba(0,184,255,0.15)" stroke="#00b8ff" stroke-width="0.8"/>
+      <text x="61" y="75" fill="#00b8ff" font-size="5" text-anchor="middle">b</text>
+      <rect x="72" y="60" width="28" height="22" rx="3" fill="rgba(0,184,255,0.2)" stroke="#00b8ff" stroke-width="0.8"/>
+      <text x="86" y="75" fill="#00b8ff" font-size="7" text-anchor="middle">out</text>
+      <rect x="105" y="60" width="8" height="22" rx="3" fill="rgba(0,184,255,0.15)" stroke="#00b8ff" stroke-width="0.5"/>
+      <rect x="118" y="60" width="8" height="22" rx="3" fill="rgba(0,184,255,0.1)" stroke="#00b8ff" stroke-width="0.5"/>
+      <rect x="131" y="60" width="40" height="22" rx="3" fill="rgba(0,184,255,0.2)" stroke="#00b8ff" stroke-width="0.8"/>
+      <text x="151" y="75" fill="#00b8ff" font-size="7" text-anchor="middle">fc1</text>
+      <rect x="176" y="60" width="40" height="22" rx="3" fill="rgba(0,184,255,0.2)" stroke="#00b8ff" stroke-width="0.8"/>
+      <text x="196" y="75" fill="#00b8ff" font-size="7" text-anchor="middle">fc2</text>
+      <rect x="221" y="60" width="8" height="22" rx="3" fill="rgba(0,184,255,0.1)" stroke="#00b8ff" stroke-width="0.5"/>
+      <rect x="234" y="60" width="8" height="22" rx="3" fill="rgba(0,184,255,0.1)" stroke="#00b8ff" stroke-width="0.5"/>
+      <rect x="247" y="60" width="30" height="22" rx="3" fill="rgba(0,184,255,0.2)" stroke="#00b8ff" stroke-width="0.8"/>
+      <text x="262" y="75" fill="#00b8ff" font-size="7" text-anchor="middle">qkv</text>
+      <rect x="282" y="60" width="12" height="22" rx="3" fill="rgba(0,184,255,0.15)" stroke="#00b8ff" stroke-width="0.8"/>
+      <rect x="299" y="60" width="28" height="22" rx="3" fill="rgba(0,184,255,0.2)" stroke="#00b8ff" stroke-width="0.8"/>
+      <rect x="332" y="60" width="8" height="22" rx="3" fill="rgba(0,184,255,0.1)" stroke="#00b8ff" stroke-width="0.5"/>
+      <rect x="345" y="60" width="8" height="22" rx="3" fill="rgba(0,184,255,0.1)" stroke="#00b8ff" stroke-width="0.5"/>
+      <rect x="358" y="60" width="40" height="22" rx="3" fill="rgba(0,184,255,0.2)" stroke="#00b8ff" stroke-width="0.8"/>
+      <rect x="403" y="60" width="40" height="22" rx="3" fill="rgba(0,184,255,0.2)" stroke="#00b8ff" stroke-width="0.8"/>
+      <rect x="448" y="60" width="8" height="22" rx="3" fill="rgba(0,184,255,0.1)" stroke="#00b8ff" stroke-width="0.5"/>
+      <text x="475" y="75" fill="#8888a0" font-size="10">···</text>
+
+      <!-- Many arrows = many launches -->
+      <text x="20" y="105" fill="#8888a0" font-size="10">Each tensor → separate Reduce-Scatter launch:</text>
+
+      <!-- Small RS calls -->
+      <rect x="20" y="115" width="30" height="18" rx="2" fill="rgba(255,209,102,0.15)" stroke="#ffd166" stroke-width="0.8"/>
+      <text x="35" y="128" fill="#ffd166" font-size="6" text-anchor="middle">RS</text>
+      <rect x="55" y="115" width="12" height="18" rx="2" fill="rgba(255,209,102,0.15)" stroke="#ffd166" stroke-width="0.8"/>
+      <rect x="72" y="115" width="28" height="18" rx="2" fill="rgba(255,209,102,0.15)" stroke="#ffd166" stroke-width="0.8"/>
+      <rect x="105" y="115" width="8" height="18" rx="2" fill="rgba(255,209,102,0.15)" stroke="#ffd166" stroke-width="0.8"/>
+      <rect x="118" y="115" width="8" height="18" rx="2" fill="rgba(255,209,102,0.15)" stroke="#ffd166" stroke-width="0.8"/>
+      <rect x="131" y="115" width="40" height="18" rx="2" fill="rgba(255,209,102,0.15)" stroke="#ffd166" stroke-width="0.8"/>
+      <rect x="176" y="115" width="40" height="18" rx="2" fill="rgba(255,209,102,0.15)" stroke="#ffd166" stroke-width="0.8"/>
+      <rect x="221" y="115" width="8" height="18" rx="2" fill="rgba(255,209,102,0.15)" stroke="#ffd166" stroke-width="0.8"/>
+      <rect x="234" y="115" width="8" height="18" rx="2" fill="rgba(255,209,102,0.15)" stroke="#ffd166" stroke-width="0.8"/>
+      <rect x="247" y="115" width="30" height="18" rx="2" fill="rgba(255,209,102,0.15)" stroke="#ffd166" stroke-width="0.8"/>
+      <rect x="282" y="115" width="12" height="18" rx="2" fill="rgba(255,209,102,0.15)" stroke="#ffd166" stroke-width="0.8"/>
+      <rect x="299" y="115" width="28" height="18" rx="2" fill="rgba(255,209,102,0.15)" stroke="#ffd166" stroke-width="0.8"/>
+      <text x="345" y="128" fill="#8888a0" font-size="10">···</text>
+
+      <rect x="20" y="145" width="470" height="28" rx="4" fill="rgba(255,107,107,0.06)" stroke="#ff6b6b" stroke-width="0.5"/>
+      <text x="255" y="164" fill="#ff6b6b" font-size="10" text-anchor="middle">50–100+ launches per step, each paying α latency. Bandwidth utilization: 5–15%</text>
+
+      <!-- Separator -->
+      <line x1="520" y1="20" x2="520" y2="185" stroke="#2a2a3e" stroke-width="1" stroke-dasharray="6 4"/>
+
+      <!-- WITH BUCKETING -->
+      <text x="780" y="22" fill="#00e5a0" font-size="13" font-weight="600" text-anchor="middle">With Bucketing — Few Large Messages</text>
+
+      <text x="540" y="52" fill="#8888a0" font-size="10">Same gradients packed into contiguous buckets:</text>
+
+      <!-- Bucket 1 -->
+      <rect x="540" y="60" width="200" height="36" rx="6" fill="rgba(0,229,160,0.12)" stroke="#00e5a0" stroke-width="1.2"/>
+      <text x="545" y="77" fill="#00e5a0" font-size="9">Bucket 1 (25 MB)</text>
+      <!-- Show small tensors packed inside -->
+      <rect x="548" y="80" width="18" height="10" rx="1" fill="rgba(0,184,255,0.3)"/>
+      <rect x="568" y="80" width="8" height="10" rx="1" fill="rgba(0,184,255,0.2)"/>
+      <rect x="578" y="80" width="16" height="10" rx="1" fill="rgba(0,184,255,0.3)"/>
+      <rect x="596" y="80" width="5" height="10" rx="1" fill="rgba(0,184,255,0.2)"/>
+      <rect x="603" y="80" width="5" height="10" rx="1" fill="rgba(0,184,255,0.2)"/>
+      <rect x="610" y="80" width="22" height="10" rx="1" fill="rgba(0,184,255,0.3)"/>
+      <rect x="634" y="80" width="22" height="10" rx="1" fill="rgba(0,184,255,0.3)"/>
+      <rect x="658" y="80" width="5" height="10" rx="1" fill="rgba(0,184,255,0.2)"/>
+      <rect x="665" y="80" width="5" height="10" rx="1" fill="rgba(0,184,255,0.2)"/>
+      <rect x="672" y="80" width="18" height="10" rx="1" fill="rgba(0,184,255,0.3)"/>
+      <rect x="692" y="80" width="8" height="10" rx="1" fill="rgba(0,184,255,0.2)"/>
+      <rect x="702" y="80" width="16" height="10" rx="1" fill="rgba(0,184,255,0.3)"/>
+      <rect x="720" y="80" width="14" height="10" rx="1" fill="rgba(0,184,255,0.3)"/>
+
+      <!-- Bucket 2 -->
+      <rect x="755" y="60" width="200" height="36" rx="6" fill="rgba(0,229,160,0.12)" stroke="#00e5a0" stroke-width="1.2"/>
+      <text x="760" y="77" fill="#00e5a0" font-size="9">Bucket 2 (25 MB)</text>
+      <rect x="763" y="80" width="22" height="10" rx="1" fill="rgba(0,184,255,0.3)"/>
+      <rect x="787" y="80" width="22" height="10" rx="1" fill="rgba(0,184,255,0.3)"/>
+      <rect x="811" y="80" width="5" height="10" rx="1" fill="rgba(0,184,255,0.2)"/>
+      <rect x="818" y="80" width="5" height="10" rx="1" fill="rgba(0,184,255,0.2)"/>
+      <rect x="825" y="80" width="18" height="10" rx="1" fill="rgba(0,184,255,0.3)"/>
+      <rect x="845" y="80" width="8" height="10" rx="1" fill="rgba(0,184,255,0.2)"/>
+      <rect x="855" y="80" width="16" height="10" rx="1" fill="rgba(0,184,255,0.3)"/>
+      <rect x="873" y="80" width="22" height="10" rx="1" fill="rgba(0,184,255,0.3)"/>
+      <rect x="897" y="80" width="22" height="10" rx="1" fill="rgba(0,184,255,0.3)"/>
+      <rect x="921" y="80" width="14" height="10" rx="1" fill="rgba(0,184,255,0.3)"/>
+      <rect x="937" y="80" width="12" height="10" rx="1" fill="rgba(0,184,255,0.2)"/>
+
+      <text x="540" y="118" fill="#8888a0" font-size="10">Each bucket → single Reduce-Scatter:</text>
+
+      <rect x="540" y="128" width="200" height="22" rx="4" fill="rgba(255,209,102,0.2)" stroke="#ffd166" stroke-width="1.2"/>
+      <text x="640" y="143" fill="#ffd166" font-size="10" text-anchor="middle" font-weight="600">RS (25 MB)</text>
+
+      <rect x="755" y="128" width="200" height="22" rx="4" fill="rgba(255,209,102,0.2)" stroke="#ffd166" stroke-width="1.2"/>
+      <text x="855" y="143" fill="#ffd166" font-size="10" text-anchor="middle" font-weight="600">RS (25 MB)</text>
+
+      <text x="975" y="128" fill="#8888a0" font-size="10">···</text>
+
+      <rect x="540" y="160" width="470" height="28" rx="4" fill="rgba(0,229,160,0.06)" stroke="#00e5a0" stroke-width="0.5"/>
+      <text x="775" y="179" fill="#00e5a0" font-size="10" text-anchor="middle">3–5 launches per step, each at peak bandwidth. Utilization: 90–98%</text>
+
+      <!-- Bandwidth Utilization Curve -->
+      <text x="20" y="215" fill="#ffd166" font-size="13" font-weight="600">Bandwidth Utilization vs Message Size (NVLink)</text>
+
+      <rect x="20" y="230" width="1000" height="160" rx="10" fill="#12121a" stroke="#2a2a3e" stroke-width="1"/>
+
+      <!-- Axis -->
+      <line x1="80" y1="360" x2="980" y2="360" stroke="#2a2a3e" stroke-width="1"/>
+      <line x1="80" y1="250" x2="80" y2="360" stroke="#2a2a3e" stroke-width="1"/>
+      <text x="530" y="395" fill="#8888a0" font-size="10" text-anchor="middle">Message Size</text>
+      <text x="40" y="305" fill="#8888a0" font-size="9" transform="rotate(-90,40,305)">BW %</text>
+
+      <!-- Y labels -->
+      <text x="72" y="265" fill="#8888a0" font-size="9" text-anchor="end">100%</text>
+      <text x="72" y="295" fill="#8888a0" font-size="9" text-anchor="end">75%</text>
+      <text x="72" y="325" fill="#8888a0" font-size="9" text-anchor="end">50%</text>
+      <text x="72" y="355" fill="#8888a0" font-size="9" text-anchor="end">25%</text>
+      <text x="72" y="365" fill="#8888a0" font-size="9" text-anchor="end">0%</text>
+
+      <!-- X labels (log scale) -->
+      <text x="140" y="378" fill="#8888a0" font-size="9" text-anchor="middle">1 KB</text>
+      <text x="260" y="378" fill="#8888a0" font-size="9" text-anchor="middle">10 KB</text>
+      <text x="380" y="378" fill="#8888a0" font-size="9" text-anchor="middle">100 KB</text>
+      <text x="500" y="378" fill="#8888a0" font-size="9" text-anchor="middle">1 MB</text>
+      <text x="620" y="378" fill="#8888a0" font-size="9" text-anchor="middle">10 MB</text>
+      <text x="740" y="378" fill="#8888a0" font-size="9" text-anchor="middle">25 MB</text>
+      <text x="860" y="378" fill="#8888a0" font-size="9" text-anchor="middle">100 MB</text>
+      <text x="960" y="378" fill="#8888a0" font-size="9" text-anchor="middle">1 GB</text>
+
+      <!-- Curve: S-shape from low to high -->
+      <polyline points="140,355 200,352 260,345 320,330 380,310 440,285 500,270 560,262 620,258 680,256 740,255 800,254 860,253 920,253 960,253" fill="none" stroke="#00e5a0" stroke-width="2.5"/>
+
+      <!-- 95% line -->
+      <line x1="80" y1="258" x2="980" y2="258" stroke="#00e5a0" stroke-width="0.8" stroke-dasharray="4 3"/>
+      <text x="985" y="255" fill="#00e5a0" font-size="8">95%</text>
+
+      <!-- Annotations: small message zone -->
+      <rect x="130" y="340" width="90" height="18" rx="3" fill="rgba(255,107,107,0.15)" stroke="#ff6b6b" stroke-width="0.8"/>
+      <text x="175" y="353" fill="#ff6b6b" font-size="8" text-anchor="middle">Latency bound</text>
+
+      <!-- Sweet spot -->
+      <rect x="700" y="240" width="120" height="20" rx="3" fill="rgba(0,229,160,0.15)" stroke="#00e5a0" stroke-width="1"/>
+      <text x="760" y="254" fill="#00e5a0" font-size="9" text-anchor="middle" font-weight="600">Sweet spot: 25 MB</text>
+      <circle cx="740" cy="255" r="5" fill="#00e5a0"/>
+
+      <!-- Typical tensor sizes -->
+      <line x1="175" y1="355" x2="175" y2="280" stroke="#ff6b6b" stroke-width="1" stroke-dasharray="3 2"/>
+      <text x="175" y="275" fill="#ff6b6b" font-size="8" text-anchor="middle">bias</text>
+
+      <line x1="350" y1="315" x2="350" y2="280" stroke="#ffd166" stroke-width="1" stroke-dasharray="3 2"/>
+      <text x="350" y="275" fill="#ffd166" font-size="8" text-anchor="middle">layer norm</text>
+
+      <line x1="520" y1="268" x2="520" y2="280" stroke="#00b8ff" stroke-width="1" stroke-dasharray="3 2"/>
+      <text x="520" y="275" fill="#00b8ff" font-size="8" text-anchor="middle">attn proj</text>
+    </svg>
+  </div>
+
+  <!-- DIAGRAM 2: Bucket Fill Process + Overlap -->
+  <div class="diagram-panel">
+    <h3>▸ Bucket Fill Process — Backward Order, Fire When Full</h3>
+    <svg viewBox="0 0 1040 310" xmlns="http://www.w3.org/2000/svg" style="width:100%;max-width:1040px;">
+      <defs>
+        <marker id="bkG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#00e5a0"/></marker>
+        <marker id="bkY" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#ffd166"/></marker>
+      </defs>
+
+      <text x="20" y="22" fill="#8888a0" font-size="11" letter-spacing="1">BACKWARD PASS FILLS BUCKETS IN REVERSE LAYER ORDER</text>
+
+      <!-- Timeline: backward layers -->
+      <text x="20" y="52" fill="#00b8ff" font-size="11" font-weight="600">Backward:</text>
+
+      <!-- Layer blocks -->
+      <rect x="120" y="38" width="110" height="30" rx="5" fill="rgba(0,184,255,0.15)" stroke="#00b8ff" stroke-width="1"/>
+      <text x="175" y="57" fill="#00b8ff" font-size="10" text-anchor="middle">Layer 6 (last)</text>
+
+      <rect x="240" y="38" width="110" height="30" rx="5" fill="rgba(0,184,255,0.15)" stroke="#00b8ff" stroke-width="1"/>
+      <text x="295" y="57" fill="#00b8ff" font-size="10" text-anchor="middle">Layer 5</text>
+
+      <rect x="360" y="38" width="110" height="30" rx="5" fill="rgba(0,184,255,0.15)" stroke="#00b8ff" stroke-width="1"/>
+      <text x="415" y="57" fill="#00b8ff" font-size="10" text-anchor="middle">Layer 4</text>
+
+      <rect x="480" y="38" width="110" height="30" rx="5" fill="rgba(0,184,255,0.15)" stroke="#00b8ff" stroke-width="1"/>
+      <text x="535" y="57" fill="#00b8ff" font-size="10" text-anchor="middle">Layer 3</text>
+
+      <rect x="600" y="38" width="110" height="30" rx="5" fill="rgba(0,184,255,0.15)" stroke="#00b8ff" stroke-width="1"/>
+      <text x="655" y="57" fill="#00b8ff" font-size="10" text-anchor="middle">Layer 2</text>
+
+      <rect x="720" y="38" width="110" height="30" rx="5" fill="rgba(0,184,255,0.15)" stroke="#00b8ff" stroke-width="1"/>
+      <text x="775" y="57" fill="#00b8ff" font-size="10" text-anchor="middle">Layer 1</text>
+
+      <!-- Bucket filling -->
+      <text x="20" y="102" fill="#00e5a0" font-size="11" font-weight="600">Buckets:</text>
+
+      <!-- Bucket 3 fills from L6+L5 -->
+      <rect x="120" y="82" width="225" height="38" rx="6" fill="rgba(0,229,160,0.1)" stroke="#00e5a0" stroke-width="1.5"/>
+      <text x="130" y="98" fill="#00e5a0" font-size="9" font-weight="600">Bucket 3</text>
+      <!-- Fill indicators -->
+      <rect x="130" y="105" width="100" height="10" rx="2" fill="rgba(0,184,255,0.3)"/>
+      <text x="135" y="113" fill="#0a0a0f" font-size="7">L6 grads</text>
+      <rect x="235" y="105" width="100" height="10" rx="2" fill="rgba(0,184,255,0.2)"/>
+      <text x="240" y="113" fill="#0a0a0f" font-size="7">L5 grads → FULL</text>
+
+      <!-- Fire! -->
+      <path d="M345,105 L360,140" stroke="#ffd166" stroke-width="2" fill="none" marker-end="url(#bkY)"/>
+      <text x="365" y="135" fill="#ffd166" font-size="9" font-weight="600">FIRE RS!</text>
+
+      <!-- Bucket 2 fills from L4+L3 -->
+      <rect x="360" y="82" width="225" height="38" rx="6" fill="rgba(0,229,160,0.1)" stroke="#00e5a0" stroke-width="1.5"/>
+      <text x="370" y="98" fill="#00e5a0" font-size="9" font-weight="600">Bucket 2</text>
+      <rect x="370" y="105" width="100" height="10" rx="2" fill="rgba(0,184,255,0.3)"/>
+      <text x="375" y="113" fill="#0a0a0f" font-size="7">L4 grads</text>
+      <rect x="475" y="105" width="100" height="10" rx="2" fill="rgba(0,184,255,0.2)"/>
+      <text x="480" y="113" fill="#0a0a0f" font-size="7">L3 grads → FULL</text>
+
+      <path d="M585,105 L600,140" stroke="#ffd166" stroke-width="2" fill="none" marker-end="url(#bkY)"/>
+      <text x="605" y="135" fill="#ffd166" font-size="9" font-weight="600">FIRE RS!</text>
+
+      <!-- Bucket 1 fills from L2+L1 -->
+      <rect x="600" y="82" width="225" height="38" rx="6" fill="rgba(0,229,160,0.1)" stroke="#00e5a0" stroke-width="1.5"/>
+      <text x="610" y="98" fill="#00e5a0" font-size="9" font-weight="600">Bucket 1</text>
+      <rect x="610" y="105" width="100" height="10" rx="2" fill="rgba(0,184,255,0.3)"/>
+      <text x="615" y="113" fill="#0a0a0f" font-size="7">L2 grads</text>
+      <rect x="715" y="105" width="100" height="10" rx="2" fill="rgba(0,184,255,0.2)"/>
+      <text x="720" y="113" fill="#0a0a0f" font-size="7">L1 grads → FULL</text>
+
+      <path d="M825,105 L840,140" stroke="#ffd166" stroke-width="2" fill="none" marker-end="url(#bkY)"/>
+      <text x="845" y="135" fill="#ffd166" font-size="9" font-weight="600">FIRE RS!</text>
+
+      <!-- Comm timeline -->
+      <text x="20" y="170" fill="#ffd166" font-size="11" font-weight="600">Comm:</text>
+
+      <rect x="363" y="148" width="200" height="32" rx="5" fill="rgba(255,209,102,0.15)" stroke="#ffd166" stroke-width="1.2"/>
+      <text x="463" y="169" fill="#ffd166" font-size="10" text-anchor="middle" font-weight="600">RS Bucket 3 (25 MB)</text>
+
+      <rect x="603" y="148" width="200" height="32" rx="5" fill="rgba(255,209,102,0.15)" stroke="#ffd166" stroke-width="1.2"/>
+      <text x="703" y="169" fill="#ffd166" font-size="10" text-anchor="middle" font-weight="600">RS Bucket 2 (25 MB)</text>
+
+      <rect x="843" y="148" width="180" height="32" rx="5" fill="rgba(255,209,102,0.15)" stroke="#ffd166" stroke-width="1.2"/>
+      <text x="933" y="169" fill="#ffd166" font-size="10" text-anchor="middle" font-weight="600">RS Bucket 1</text>
+
+      <!-- Key properties -->
+      <rect x="20" y="200" width="1000" height="100" rx="10" fill="#12121a" stroke="#2a2a3e" stroke-width="1"/>
+      <text x="40" y="225" fill="#ffd166" font-size="12" font-weight="600">Bucket Properties</text>
+
+      <text x="40" y="250" fill="#8888a0" font-size="11">• Buckets are numbered in <strong style="fill:var(--text-bright)">reverse</strong> — Bucket N fills first (last layers), Bucket 1 fills last (first layers)</text>
+      <text x="40" y="270" fill="#8888a0" font-size="11">• A bucket fires its Reduce-Scatter the moment it's full — no waiting for entire backward to complete</text>
+      <text x="40" y="290" fill="#8888a0" font-size="11">• Typical size: <strong style="fill:var(--green)">25 MB</strong> (PyTorch DDP default), DeepSpeed default: <strong style="fill:var(--green)">500 MB</strong> (fewer, larger buckets)</text>
+    </svg>
+  </div>
+
+  <!-- DIAGRAM 3: Tuning Tradeoffs -->
+  <div class="panel-grid">
+    <div class="diagram-panel">
+      <h3>▸ Small Buckets vs Large Buckets</h3>
+      <svg viewBox="0 0 460 260" xmlns="http://www.w3.org/2000/svg" style="width:100%;">
+        <!-- Small buckets -->
+        <rect x="20" y="20" width="200" height="110" rx="8" fill="#12121a" stroke="#ff6b6b" stroke-width="1"/>
+        <text x="120" y="42" fill="#ff6b6b" font-size="12" text-anchor="middle" font-weight="600">Small (1–5 MB)</text>
+        <text x="30" y="62" fill="#00e5a0" font-size="10">✓ Fires sooner → more overlap</text>
+        <text x="30" y="80" fill="#00e5a0" font-size="10">✓ Lower memory overhead</text>
+        <text x="30" y="100" fill="#ff6b6b" font-size="10">✗ Many launches → latency adds</text>
+        <text x="30" y="118" fill="#ff6b6b" font-size="10">✗ Low BW utilization</text>
+
+        <!-- Large buckets -->
+        <rect x="240" y="20" width="200" height="110" rx="8" fill="#12121a" stroke="#00e5a0" stroke-width="1"/>
+        <text x="340" y="42" fill="#00e5a0" font-size="12" text-anchor="middle" font-weight="600">Large (25–500 MB)</text>
+        <text x="250" y="62" fill="#00e5a0" font-size="10">✓ Peak BW utilization</text>
+        <text x="250" y="80" fill="#00e5a0" font-size="10">✓ Fewer launches</text>
+        <text x="250" y="100" fill="#ff6b6b" font-size="10">✗ Waits longer to fill</text>
+        <text x="250" y="118" fill="#ff6b6b" font-size="10">✗ Less overlap opportunity</text>
+
+        <!-- Sweet spot -->
+        <rect x="20" y="145" width="420" height="100" rx="8" fill="rgba(0,229,160,0.06)" stroke="#00e5a0" stroke-width="1"/>
+        <text x="230" y="170" fill="#00e5a0" font-size="12" text-anchor="middle" font-weight="700">Sweet Spot: 25 MB (DDP) / 50–500 MB (ZeRO)</text>
+        <text x="40" y="195" fill="#8888a0" font-size="10">Large enough to saturate bandwidth (>90%)</text>
+        <text x="40" y="215" fill="#8888a0" font-size="10">Small enough to fire before backward finishes</text>
+        <text x="40" y="235" fill="#ffd166" font-size="10">DeepSpeed: reduce_bucket_size = 5e8 (500M elements = ~1 GB)</text>
+      </svg>
+    </div>
+    <div class="diagram-panel">
+      <h3>▸ DeepSpeed Config Example</h3>
+      <svg viewBox="0 0 460 260" xmlns="http://www.w3.org/2000/svg" style="width:100%;">
+        <rect x="20" y="15" width="420" height="230" rx="8" fill="rgba(0,0,0,0.3)" stroke="#2a2a3e" stroke-width="1"/>
+        <text x="35" y="38" fill="#a78bfa" font-size="11">// ds_config.json</text>
+        <text x="35" y="58" fill="#ffd166" font-size="11">{</text>
+        <text x="50" y="78" fill="#00b8ff" font-size="11">"zero_optimization"</text><text x="228" y="78" fill="#ffd166" font-size="11">: {</text>
+        <text x="65" y="98" fill="#00b8ff" font-size="11">"stage"</text><text x="128" y="98" fill="#ffd166" font-size="11">: 2,</text>
+        <text x="65" y="118" fill="#a78bfa" font-size="11">// Bucket size (elements)</text>
+        <text x="65" y="138" fill="#00b8ff" font-size="11">"reduce_bucket_size"</text><text x="263" y="138" fill="#00e5a0" font-size="11" font-weight="600">: 5e8,</text>
+        <text x="65" y="158" fill="#a78bfa" font-size="11">// All-Gather bucket</text>
+        <text x="65" y="178" fill="#00b8ff" font-size="11">"allgather_bucket_size"</text><text x="290" y="178" fill="#00e5a0" font-size="11" font-weight="600">: 5e8,</text>
+        <text x="65" y="198" fill="#a78bfa" font-size="11">// Overlap comm with compute</text>
+        <text x="65" y="218" fill="#00b8ff" font-size="11">"overlap_comm"</text><text x="210" y="218" fill="#00e5a0" font-size="11" font-weight="600">: true</text>
+        <text x="50" y="238" fill="#ffd166" font-size="11">}}</text>
+      </svg>
+    </div>
+  </div>
+
+  <!-- Key Insight -->
+  <div class="key-insight">
+    <h3>⚡ Key Insight</h3>
+    <p>
+      Network bandwidth follows the classic <span class="formula">T = α + S/β</span> model: α is startup latency (~5–50 µs), β is peak bandwidth, S is message size. For small S, α dominates → low utilization. For large S, S/β dominates → near-peak utilization.
+      <br><br>
+      Bucketing solves this by amortizing α across many tensors. The <strong>crossover point</strong> where bandwidth exceeds 90% is typically around <span class="formula">10–25 MB</span> for NVLink and <span class="formula">1–5 MB</span> for InfiniBand. This is why the default bucket size is 25 MB — it's above the knee of the curve for all common interconnects.
+      <br><br>
+      The elegant part: buckets fire <strong>as soon as they're full</strong>, not when the entire backward pass finishes. So a 6-layer model with 3 buckets fires its first Reduce-Scatter after layer 5's backward completes — overlapping communication with the remaining 4 layers of backward compute.
+    </p>
+  </div>
+
+  <!-- Issues Grid -->
+  <div class="issues-grid">
+    <div class="issue-card">
+      <h4 class="problem">✗ Bucket Boundary Mismatch</h4>
+      <p>If gradient tensors don't divide evenly into buckets, the last bucket may be partially filled and under-utilize bandwidth. Also, tensor order in the bucket must match backward compute order to enable overlap.</p>
+    </div>
+    <div class="issue-card">
+      <h4 class="fix">✓ Reverse Registration Order</h4>
+      <p>Frameworks register parameters in reverse model order for bucketing. This ensures the first-computed gradients (last layers) fill the first bucket, which fires earliest — maximizing overlap with subsequent backward compute.</p>
+    </div>
+    <div class="issue-card">
+      <h4 class="problem">✗ Memory Overhead</h4>
+      <p>Each bucket requires a contiguous temporary buffer. With 4 buckets of 25 MB = 100 MB extra memory. For ZeRO Stage 3 with its tight memory budget, this overhead can be significant.</p>
+    </div>
+    <div class="issue-card">
+      <h4 class="fix">✓ Buffer Reuse</h4>
+      <p>Once a bucket's Reduce-Scatter completes, its buffer can be reused for the next bucket. Only 1–2 bucket buffers need to be live simultaneously (one filling, one communicating), limiting overhead.</p>
+    </div>
+  </div>
+
+  <!-- Flow Steps -->
+  <div class="flow-steps">
+    <div class="flow-step">
+      <div class="step-num">01</div>
+      <div class="step-label">Bwd Layer L</div>
+      <div class="step-detail">Compute ∇L → bucket</div>
+    </div>
+    <div class="flow-step">
+      <div class="step-num">02</div>
+      <div class="step-label">Accumulate</div>
+      <div class="step-detail">Copy into bucket buf</div>
+    </div>
+    <div class="flow-step">
+      <div class="step-num">03</div>
+      <div class="step-label">Bucket Full?</div>
+      <div class="step-detail">Check size threshold</div>
+    </div>
+    <div class="flow-step">
+      <div class="step-num">04</div>
+      <div class="step-label">Fire RS</div>
+      <div class="step-detail">Launch on comm stream</div>
+    </div>
+    <div class="flow-step">
+      <div class="step-num">05</div>
+      <div class="step-label">Continue Bwd</div>
+      <div class="step-detail">Next layer overlaps</div>
+    </div>
+  </div>
+
+  <div class="bottom-nav">
+    <a href="08-overlap.html">← Prev: Comm/Compute Overlap</a>
+    <a href="10-dp.html">Next: ZeRO + Data Parallel →</a>
+  </div>
+
+</div>
+</body>
+</html>
